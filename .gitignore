@@ -31,6 +31,14 @@ server/.env
 server/.env.*
 !server/.env.example
 
+# Local certificates and private keys
+*.pem
+*.crt
+*.cer
+*.key
+*.p12
+*.pfx
+
 # Backend dependencies and build
 server/node_modules/
 server/dist/
@@ -45,8 +53,11 @@ server/coverage/
 *.sqlite3
 *.db
 *.dump
+*.dump.sha256
+*.dump.toc.txt
 *.backup
 *.bak
+HSEHubBackups/
 
 # Coverage and test artifacts
 coverage/

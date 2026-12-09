@@ -1,4 +1,5 @@
 import { pool } from './pool.js'
+import { databaseErrorCode } from './connection.js'
 import { hashPassword } from '../auth/crypto.js'
 
 async function seedSuperAdmin(): Promise<void> {
@@ -26,6 +27,6 @@ async function seedSuperAdmin(): Promise<void> {
 }
 
 seedSuperAdmin().finally(() => pool.end()).catch((error) => {
-  console.error(JSON.stringify({ level: 'error', message: 'Super Admin setup failed', error: error instanceof Error ? error.message : String(error) }))
+  console.error(JSON.stringify({ level: 'error', message: 'Super Admin setup failed', code: databaseErrorCode(error) }))
   process.exitCode = 1
 })

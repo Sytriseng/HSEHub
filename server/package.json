@@ -9,6 +9,8 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "migrate": "tsx src/database/migrate.ts",
+    "db:check": "tsx src/database/check.ts",
+    "db:role-check": "tsx src/database/verify-runtime-role.ts",
     "lint": "tsc --noEmit",
     "seed:super-admin": "tsx src/database/seed-super-admin.ts",
     "test": "vitest run"

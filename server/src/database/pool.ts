@@ -1,25 +1,30 @@
 import pg from 'pg'
 import { env } from '../config/env.js'
+import { log } from '../services/logger.js'
+import { createDatabasePoolConfig, databaseErrorCode } from './connection.js'
 
 const { Pool } = pg
 
-export const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-  max: 10,
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 5_000,
-  ssl: env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false,
-})
+export const pool = new Pool(createDatabasePoolConfig(env.DATABASE_URL, {
+  sslMode: env.DATABASE_SSL,
+  nodeEnv: env.NODE_ENV,
+  caCertificatePath: env.DATABASE_CA_CERT_PATH,
+}))
 
 pool.on('error', (error) => {
-  console.error(JSON.stringify({ level: 'error', message: 'Unexpected PostgreSQL pool error', error: error.message }))
+  log('error', 'Unexpected PostgreSQL pool error', { code: databaseErrorCode(error) })
 })
 
-export async function checkDatabase(): Promise<boolean> {
+export async function checkDatabaseQuery(query: () => Promise<unknown>): Promise<boolean> {
   try {
-    await pool.query('SELECT 1')
+    await query()
     return true
-  } catch {
+  } catch (error) {
+    log('warn', 'Database health check failed', { code: databaseErrorCode(error) })
     return false
   }
+}
+
+export function checkDatabase(): Promise<boolean> {
+  return checkDatabaseQuery(() => pool.query('SELECT 1'))
 }

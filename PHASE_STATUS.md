@@ -298,3 +298,84 @@ Remaining blockers:
 - Microsoft/OneDrive/SharePoint testing remains blocked on approved credentials and consent and is outside this local PostgreSQL activation.
 
 No existing database was contacted or modified, no user data was overwritten, and no company resources or deployment were accessed.
+
+## Phase 2J — PostgreSQL activation and database initialization
+Status: Historical local-PostgreSQL check blocked; superseded by the approved Supabase database architecture below.
+The Docker/local PostgreSQL next steps recorded in this historical section are no longer current; use the Supabase setup below.
+
+Pre-flight review:
+- Read `README.md`, `docs/DEPLOYMENT.md`, `docs/DATABASE_SCHEMA.md`, `docker-compose.yml`, all five migrations, the database pool and migration runner, environment validation, package scripts, and all three existing backend test files.
+- Compose selects `postgres:16`, database `hsehub_dev`, user `hsehub`, host port `5432`, a named persistent `hsehub_postgres` volume, and a `pg_isready` health check. Its hard-coded `hsehub` password is for local development only.
+- Backend `DATABASE_URL` defaults to `localhost:5432`, database `hsehub_dev`, user `hsehub`; no `server/.env` or process/user/machine `DATABASE_URL` override was present. No local configuration was overwritten.
+- Migration 001 enables `pgcrypto`; migrations 002–005 depend on earlier objects. The runner sorts migration filenames, records names in `schema_migrations`, uses a PostgreSQL advisory lock, and wraps each migration in a transaction.
+- Static review found no destructive `DROP`, `TRUNCATE`, or `DELETE` statements in the five migrations. DDL/seeds use idempotence patterns. Existing schema drift still needs inspection; idempotent DDL does not repair conflicting pre-existing definitions.
+
+Workstation check (2026-12-09):
+- Windows; Node.js v24.21.0 and npm 11.19.0 are installed.
+- Docker Desktop, Docker CLI/Compose, PostgreSQL, `psql`, and a PostgreSQL Windows service were not found. `localhost:5432` was unreachable.
+- No database process or Compose service was started. No volume or database was changed.
+- Database connection identity/version, migration execution or rerun, resulting schema, and PostgreSQL-backed behavior are therefore unverified.
+
+Test and security verification:
+- Existing test files include Argon2id and middleware/unit/request tests, route-level module CRUD tests with the database adapter mocked, and static migration file/order checks. They are not real PostgreSQL integration tests.
+- Frontend build/lint and backend build/typecheck/lint/tests were attempted but could not start because project-local `tsc`, `oxlint`, and `vitest` executables are missing. Dependency installation was not performed.
+- No live database auth/session/token lifecycle, database-backed role/department behavior, CRUD persistence, dashboard, notification, or audit tests were run. No PostgreSQL security verification was possible.
+- Existing earlier Phase 2 validation results remain historical and are not represented as Phase 2J execution results.
+
+Documentation updated:
+- `README.md`, `docs/DEPLOYMENT.md`, and `docs/DATABASE_SCHEMA.md` now describe the current architecture, safe Windows setup, reviewed schema, and this workstation's unverified/blocked status.
+
+Remaining blockers and next action:
+- Install Docker Desktop using `winget install --id Docker.DockerDesktop --exact`, complete first-run setup, and wait until the Docker engine reports running.
+- Before starting Compose, inspect containers and the `hsehub_postgres` volume. If the volume exists and its contents/ownership are not confirmed, stop and inspect; do not delete or replace it.
+- Once the development target is confirmed safe, follow `docs/DEPLOYMENT.md` to start the PostgreSQL service, verify `current_database()`, `current_user`, and server version, then run the existing migration runner.
+- Restore locked npm dependencies with `npm ci` at the repository root and `npm ci --prefix server` before rerunning Phase 8 checks. Then run dedicated PostgreSQL integration tests; do not label mocked tests as live DB tests.
+- Email delivery, Microsoft/SharePoint/OneDrive authorized live tests, and deployment remain out of scope or blocked by credentials/consent.
+
+## Phase 2J — Supabase PostgreSQL integration preparation
+Status: Supabase read-only connection verified; migrations and role provisioning deferred
+
+- Supabase PostgreSQL is the approved database provider. The Express API remains the only application database client; custom authentication and authorization remain unchanged.
+- The project CA fingerprint was matched against the observed Supabase Root 2021 CA. Read-only `db:check` succeeded against PostgreSQL 17.12 with SSL mode `require`.
+- Runtime and migration connections originally used the same elevated role. Phase 2K identified the need for separate least-privilege roles; Phase 2L records the implementation.
+- No migration or database write was performed during Phase 2J or the subsequent role-separation implementation.
+
+## Supabase TLS connection troubleshooting
+Status: Official project CA fingerprint matched; read-only PostgreSQL connection verified
+
+- PostgreSQL STARTTLS diagnostics reproduced the certificate-chain error while certificate verification remained enabled.
+- The project CA obtained through the Supabase Dashboard matched the previously observed Supabase Root 2021 CA fingerprint.
+- The runtime and migration pool configuration loads the configured CA and retains `rejectUnauthorized: true`; no insecure TLS fallback was added.
+- The read-only `db:check` succeeded against PostgreSQL 17.12 with SSL mode `require`.
+- No migrations or database writes were performed during TLS troubleshooting.
+
+## Phase 2K — Supabase migration pre-flight
+Status: Audit completed; NOT READY for migration execution
+
+- Static review covered migrations 001–005, the runner, connection configuration, SQL call sites, and the live catalog using read-only queries.
+- The inspected database had no HSE application tables or migration ledger. `pgcrypto` 1.3 was installed in the `extensions` schema.
+- Runtime and migration connections used the same elevated `postgres` role. It had `CREATEDB`, `CREATEROLE`, `BYPASSRLS`, database `CREATE`, and `public` schema `CREATE`.
+- No backup was created or verified. Local `pg_dump`, `pg_restore`, Supabase CLI, and Docker were unavailable at audit time. This remains a separate deployment blocker.
+- No migration or database write was performed.
+
+## Phase 2L — Database role separation
+Status: Backend implementation and reviewed provisioning scripts prepared; live provisioning deferred
+
+- Express uses only `DATABASE_URL`; the environment rejects migration credentials. The migration process loads `DATABASE_MIGRATION_URL` separately and fails closed if it is missing or uses the Supabase transaction pooler.
+- The migration runner verifies the `hsehub_migrator` login, explicitly sets `hsehub_schema_owner`, preserves session advisory locking and per-migration transactions, and uses `hsehub_meta.schema_migrations`. It refuses to proceed when a legacy ledger exists outside the private schema.
+- Added role provisioning, owner setup, and explicit runtime-grant scripts. The runtime grant list is based on current SQL call sites; no future-table grants are configured.
+- Added a read-only runtime role verifier and unit tests. These mock/unit tests do not replace PostgreSQL role integration testing.
+- The migration role credentials, role provisioning, runtime grants, database verification, and migration execution have not been performed in this phase. No live Supabase connection or SQL was used.
+- Backend typecheck: passed. Backend build: passed. Backend lint: passed. Backend tests: passed, 56 tests across 6 files.
+- `db:check`, `db:role-check`, provisioning SQL, and migrations were not run because this phase explicitly prohibits live database access and writes.
+- Remaining blockers: verify administrator privileges and backup availability, provision roles in a controlled window, apply migrations only after explicit approval, then run `db:check` and `db:role-check` with the runtime login and perform PostgreSQL integration tests.
+
+## Phase 2N — Backup and recovery readiness
+Status: Runbook prepared; backup not created or verified; NO-GO for provisioning or migrations
+
+- Current environment check: Node.js `v24.21.0` and npm `11.19.0` are available. `pg_dump`, `pg_restore`, `psql`, and Supabase CLI are not available on PATH.
+- The project was previously verified as PostgreSQL `17.12`; the version was not rechecked during this documentation phase. The runbook recommends PostgreSQL 17.x client tools.
+- Supabase plan, latest automatic backup timestamp, retention, and PITR availability/recovery points have not been verified in the project Dashboard.
+- Added `docs/BACKUP_RECOVERY.md` with the plan/backup checklist, Windows installation guidance, TLS-verified custom-format backup steps, checksum/TOC verification, restore rehearsal runbook, risks, and Danial's first-backup checklist.
+- No live database connection, backup, restore, role provisioning, migration, or database write was performed. No backup is claimed to exist or to be verified.
+- Recommendation: NO-GO for role provisioning or migrations until a successful off-repository backup is produced, its SHA-256 and archive TOC are recorded, and a restore rehearsal into a separate disposable Supabase project succeeds and is approved.

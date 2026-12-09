@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
 import { ZodError } from 'zod'
+import { databaseErrorCode } from '../database/connection.js'
 import { log } from '../services/logger.js'
 
 export class AppError extends Error {
@@ -23,6 +24,11 @@ export function errorHandler(error: unknown, req: Request, res: Response, _next:
     return
   }
 
-  log('error', 'Unhandled request error', { method: req.method, path: req.path, error: error instanceof Error ? error.message : String(error) })
+  log('error', 'Unhandled request error', {
+    method: req.method,
+    path: req.path,
+    errorName: error instanceof Error ? error.name : 'UnknownError',
+    errorCode: databaseErrorCode(error),
+  })
   res.status(500).json({ success: false, code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' })
 }

@@ -1,6 +1,6 @@
 import { env } from '../config/env.js'
 
-const sensitiveKeys = /pass(word)?|secret|token|authorization|cookie|refresh/i
+const sensitiveKeys = /pass(word)?|secret|token|authorization|cookie|refresh|(?:database|supabase|migration|connection).?(?:url|uri|string)|credential/i
 
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact)
