@@ -1,0 +1,12 @@
+import type { StorageFileMetadata } from './mock.js'
+
+export class GraphOneDriveAdapter {
+  readonly mode='onedrive'
+  constructor(private accessToken:string){}
+  private async graph<T>(path:string,init:RequestInit={}){for(let attempt=0;attempt<4;attempt++){const response=await fetch(`https://graph.microsoft.com/v1.0${path}`,{...init,headers:{Authorization:`Bearer ${this.accessToken}`,...(init.body?{'Content-Type':'application/octet-stream'}:{}),...init.headers}});if(response.status===429||response.status>=500){const retry=Number(response.headers.get('retry-after')||'1');await new Promise(resolve=>setTimeout(resolve,retry*1000*(attempt+1)));continue}if(!response.ok)throw new Error(`Microsoft Graph ${response.status}`);if(response.status===204)return undefined as T;return await response.json() as T}throw new Error('Microsoft Graph request exhausted retry attempts')}
+  async folders(){const data=await this.graph<{value:unknown[]}>('/me/drive/root/children?$filter=folder ne null');return data.value}
+  async files(folderId='root'){const data=await this.graph<{value:(StorageFileMetadata & {size:number;file?:{mimeType:string}})[]}>(`/me/drive/items/${encodeURIComponent(folderId)}/children`);return data.value.map(file=>({id:file.id,name:file.name,size:file.size,contentType:file.file?.mimeType||'application/octet-stream',folder:folderId}))}
+  async upload(folderId:string,name:string,content:Buffer,contentType:string){const data=await this.graph<{id:string;name:string;size:number;file?:{mimeType:string}}>(`/me/drive/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(name)}:/content`,{method:'PUT',body:content as unknown as BodyInit,headers:{'Content-Type':contentType}});return{id:data.id,name:data.name,size:data.size,contentType:data.file?.mimeType||contentType,folder:folderId}}
+  async download(fileId:string){const metadata=await this.graph<{name:string;file?:{mimeType:string}}>(`/me/drive/items/${encodeURIComponent(fileId)}`);const response=await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(fileId)}/content`,{headers:{Authorization:`Bearer ${this.accessToken}`}});if(!response.ok)throw new Error('Microsoft Graph download failed');return{metadata,name:metadata.name,contentType:metadata.file?.mimeType||'application/octet-stream',content:Buffer.from(await response.arrayBuffer())}}
+  async remove(fileId:string){await this.graph(`/me/drive/items/${encodeURIComponent(fileId)}`,{method:'DELETE'})}
+}

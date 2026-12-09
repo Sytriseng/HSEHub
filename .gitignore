@@ -1,0 +1,74 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+
+# Backend dependencies and build
+server/node_modules/
+server/dist/
+server/coverage/
+
+# Database
+*.dump
+*.sql.backup
+
+# Database and local backups
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.backup
+*.bak
+
+# Coverage and test artifacts
+coverage/
+.nyc_output/
+
+# Local environment overrides
+.env.test
+.env.development.local
+.env.production.local
+# Database and local backups
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.backup
+*.bak
+
+# Coverage and test artifacts
+coverage/
+.nyc_output/
+
+# Local environment overrides
+.env.test
+.env.development.local
+.env.production.local
