@@ -14,7 +14,7 @@ describe('migration ordering and validation',()=>{
  it('loads migrations in numeric filename order with no duplicate prefixes',async()=>{
   const directory=path.resolve(process.cwd(),'migrations')
   const files=(await fs.readdir(directory)).filter(file=>file.endsWith('.sql')).sort()
-  expect(files).toEqual(['001_phase2_foundation.sql','002_auth_rbac.sql','003_hse_modules.sql','004_security_and_microsoft.sql','005_department_isolation.sql'])
+  expect(files).toEqual(['001_phase2_foundation.sql','002_auth_rbac.sql','003_hse_modules.sql','004_security_and_microsoft.sql','005_department_isolation.sql','006_hse_dashboard_reporting.sql'])
  })
 
  it('keeps migrations additive and the runner transactional/idempotent',async()=>{

@@ -1,12 +1,16 @@
 import { Search } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
 
 type SearchBarProps = {
   value: string
   onChange: (value: string) => void
   onSubmit: () => void
-  onKeyDown?: (key: string) => void
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
   placeholder?: string
   label?: string
+  expanded?: boolean
+  suggestionsId?: string
+  activeDescendantId?: string
 }
 
 function SearchBar({
@@ -16,6 +20,9 @@ function SearchBar({
   onKeyDown,
   placeholder = 'Search...',
   label = 'Search',
+  expanded = false,
+  suggestionsId,
+  activeDescendantId,
 }: SearchBarProps) {
   return (
     <form
@@ -29,10 +36,15 @@ function SearchBar({
       <Search size={16} aria-hidden="true" />
       <input
         aria-label={label}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={expanded ? suggestionsId : undefined}
+        aria-activedescendant={activeDescendantId}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => onKeyDown?.(event.key)}
+        onKeyDown={onKeyDown}
       />
       {value && (
         <button type="button" className="search-clear" onClick={() => onChange('')} aria-label="Clear search">

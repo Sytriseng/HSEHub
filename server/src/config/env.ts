@@ -10,11 +10,30 @@ if (process.env.NODE_ENV !== 'test') {
 
 const backendDirectory = fileURLToPath(new URL('../../', import.meta.url))
 
+function isRuntimeDatabaseUrl(connectionString: string): boolean {
+  if (/%(?![0-9a-f]{2})/i.test(connectionString)) return false
+
+  try {
+    const url = new URL(connectionString)
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname) return false
+
+    const username = decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+    return username === 'hsehub_runtime'
+  } catch {
+    return false
+  }
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   CLIENT_ORIGINS: z.string().default('http://localhost:5173'),
-  DATABASE_URL: z.string().url().refine((value) => /^postgres(?:ql)?:\/\//i.test(value), 'Must be a PostgreSQL URL').optional(),
+  DATABASE_URL: z.string()
+    .url()
+    .refine((value) => /^postgres(?:ql)?:\/\//i.test(value), 'Must be a PostgreSQL URL')
+    .refine(isRuntimeDatabaseUrl, 'Must use a valid PostgreSQL URL with the hsehub_runtime login')
+    .optional(),
   DATABASE_CA_CERT_PATH: z.preprocess(
     (value) => value === '' ? undefined : value,
     z.string().min(1).optional(),
@@ -66,8 +85,9 @@ const envSchema = z.object({
 })
 
 export function parseEnvironment(source: NodeJS.ProcessEnv): z.infer<typeof envSchema> & { DATABASE_URL: string } {
-  if (source.DATABASE_MIGRATION_URL?.trim()) {
-    throw new Error('Migration credentials must not be present in the runtime environment')
+  const migrationOnlyVariables = Object.keys(source).filter((key) => key.startsWith('DATABASE_MIGRATION_'))
+  if (migrationOnlyVariables.length > 0) {
+    throw new Error('Migration-only variables must not be present in the runtime environment')
   }
   const result = envSchema.safeParse(source)
   if (!result.success) {

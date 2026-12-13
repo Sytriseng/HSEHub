@@ -16,6 +16,25 @@ async function createSession(userId:string,reqIp:string|undefined,userAgent:stri
  return {sessionId,csrfToken}
 }
 
+export async function resolveMicrosoftUser(profile:{id:string;displayName?:string;mail?:string;userPrincipalName?:string},state:{user_id?:string},email:string):Promise<string>{
+ const tenantId=env.MICROSOFT_TENANT_ID||null
+ if(state.user_id){
+  const target=await pool.query('SELECT id FROM hse_users WHERE id=$1',[state.user_id])
+  if(!target.rows[0]) throw new AppError(404,'User to link was not found','NOT_FOUND')
+  const assigned=await pool.query('SELECT id FROM hse_users WHERE microsoft_oid=$1 AND id<>$2',[profile.id,state.user_id])
+  if(assigned.rows[0]) throw new AppError(409,'Microsoft identity is already linked to another account','MICROSOFT_IDENTITY_CONFLICT')
+  return state.user_id
+ }
+ const existing=await pool.query('SELECT id,status FROM hse_users WHERE microsoft_oid=$1 AND microsoft_tenant_id=$2',[profile.id,tenantId])
+ if(existing.rows[0]) return existing.rows[0].id
+ const emailOwned=await pool.query('SELECT id FROM hse_users WHERE lower(email)=lower($1)',[email])
+ if(emailOwned.rows[0]) throw new AppError(409,'Use account linking to associate this Microsoft identity','MICROSOFT_LINK_REQUIRED')
+ const created=await pool.query(`INSERT INTO hse_users(email,display_name,status,email_verified,microsoft_oid,microsoft_tenant_id)
+  VALUES($1,$2,'PENDING',true,$3,$4) RETURNING id`,
+  [email,profile.displayName||email,profile.id,tenantId])
+ return created.rows[0].id
+}
+
 function microsoftConfigured(){return Boolean(env.MICROSOFT_TENANT_ID&&env.MICROSOFT_CLIENT_ID&&env.MICROSOFT_CLIENT_SECRET&&env.MICROSOFT_REDIRECT_URI)}
 
 router.get('/status',(_req,res)=>res.json({success:true,configured:microsoftConfigured(),mode:microsoftConfigured()?'microsoft':'mock',dataAdapter:env.DATA_ADAPTER,storageMode:env.STORAGE_MODE}))
@@ -70,14 +89,7 @@ router.get('/callback',async(req,res,next)=>{
   const email=(profile.mail||profile.userPrincipalName||'').trim().toLowerCase()
   if(!email) throw new AppError(400,'Microsoft account has no usable email','MICROSOFT_EMAIL_MISSING')
 
-  let userId:string
-  if(state.user_id){userId=state.user_id}else{
-   const existing=await pool.query('SELECT id,status FROM hse_users WHERE lower(email)=lower($1)',[email])
-   if(existing.rows[0])userId=existing.rows[0].id;else{
-    const created=await pool.query(`INSERT INTO hse_users(email,display_name,status,email_verified,microsoft_oid,microsoft_tenant_id)
-     VALUES($1,$2,'PENDING',true,$3,$4) RETURNING id`,[email,profile.displayName||email,profile.id,env.MICROSOFT_TENANT_ID||null]);userId=created.rows[0].id
-   }
-  }
+  const userId=await resolveMicrosoftUser(profile,state,email)
   await pool.query(`UPDATE hse_users SET microsoft_oid=$1,microsoft_tenant_id=$2,updated_at=now() WHERE id=$3`,[profile.id,env.MICROSOFT_TENANT_ID||null,userId])
   const access=encryptSecret(tokens.access_token);const refresh=tokens.refresh_token?encryptSecret(tokens.refresh_token):null
   await pool.query(`INSERT INTO microsoft_connections(user_id,microsoft_oid,tenant_id,access_token_ciphertext,refresh_token_ciphertext,token_iv,token_auth_tag,expires_at)

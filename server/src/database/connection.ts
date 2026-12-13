@@ -135,6 +135,20 @@ export function requireMigrationConnectionString(migrationUrl: string | undefine
   if (!selected) {
     throw new Error('DATABASE_MIGRATION_URL is required; migrations never use DATABASE_URL')
   }
+  if (/%(?![0-9a-f]{2})/i.test(selected)) {
+    throw new Error('DATABASE_MIGRATION_URL must use valid URL encoding')
+  }
+  const url = parsePostgresUrl(selected)
+  let username: string
+  try {
+    username = decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+  } catch {
+    throw new Error('DATABASE_MIGRATION_URL must use valid URL-encoded credentials')
+  }
+  if (username !== 'hsehub_migrator') {
+    throw new Error('DATABASE_MIGRATION_URL must use the hsehub_migrator login')
+  }
   const mode = getSupabaseConnectionMode(selected)
   if (mode === 'transaction') {
     throw new Error('Migrations require a direct or session-pooled DATABASE_MIGRATION_URL')

@@ -16,7 +16,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.hse_fire_safety,
   public.hse_ptw,
   public.hse_ppe,
-  public.hse_audits
+  public.hse_audits,
+  public.hse_monthly_statistics,
+  public.hse_plan_entries,
+  public.hse_statutory_certificates,
+  public.hse_fire_extinguisher_assets,
+  public.hse_fire_extinguisher_inspections,
+  public.hse_machinery_certificates,
+  public.hse_legal_obligations
 TO hsehub_runtime_privs;
 
 GRANT SELECT, INSERT ON

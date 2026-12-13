@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Search } from 'lucide-react'
+import { ArrowDown, ArrowUp, Search } from 'lucide-react'
 
 export type DataColumn<T> = {
   key: string
   header: string
   render: (row: T) => ReactNode
   searchText?: (row: T) => string
+  sortValue?: (row: T) => string | number
   className?: string
 }
 
@@ -15,6 +16,10 @@ type DataTableProps<T> = {
   getRowKey: (row: T) => string
   searchLabel: string
   emptyMessage?: string
+  footnote?: ReactNode
+  searchQuery?: string
+  onSearchChange?: (query: string) => void
+  showSearch?: boolean
 }
 
 function DataTable<T>({
@@ -23,38 +28,78 @@ function DataTable<T>({
   getRowKey,
   searchLabel,
   emptyMessage = 'No matching records.',
+  footnote,
+  searchQuery,
+  onSearchChange,
+  showSearch = true,
 }: DataTableProps<T>) {
-  const [query, setQuery] = useState('')
+  const [localQuery, setLocalQuery] = useState('')
+  const query = searchQuery ?? localQuery
+  const [sortKey, setSortKey] = useState<string | null>(null)
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const filteredRows = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
-    if (!normalizedQuery) return rows
-    return rows.filter((row) =>
+    const filtered = !normalizedQuery ? rows : rows.filter((row) =>
       columns.some((column) =>
         column.searchText?.(row).toLowerCase().includes(normalizedQuery),
       ),
     )
-  }, [columns, query, rows])
+    const activeColumn = columns.find((column) => column.key === sortKey && column.sortValue)
+    if (!activeColumn) return filtered
+    const direction = sortDirection === 'asc' ? 1 : -1
+    return [...filtered].sort((first, second) => {
+      const firstValue = activeColumn.sortValue?.(first) ?? ''
+      const secondValue = activeColumn.sortValue?.(second) ?? ''
+      if (typeof firstValue === 'number' && typeof secondValue === 'number') {
+        return (firstValue - secondValue) * direction
+      }
+      return String(firstValue).localeCompare(String(secondValue), undefined, { numeric: true, sensitivity: 'base' }) * direction
+    })
+  }, [columns, query, rows, sortDirection, sortKey])
 
   return (
     <div className="data-table-wrap">
-      <label className="table-search">
-        <Search size={15} aria-hidden="true" />
-        <span className="sr-only">{searchLabel}</span>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={searchLabel}
-        />
-      </label>
+      {showSearch && (
+        <label className="table-search">
+          <Search size={15} aria-hidden="true" />
+          <span className="sr-only">{searchLabel}</span>
+          <input
+            value={query}
+            onChange={(event) => {
+              if (onSearchChange) onSearchChange(event.target.value)
+              else setLocalQuery(event.target.value)
+            }}
+            placeholder={searchLabel}
+          />
+        </label>
+      )}
       <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
-              {columns.map((column) => (
-                <th key={column.key} className={column.className} scope="col">
-                  {column.header}
-                </th>
-              ))}
+                {columns.map((column) => {
+                  const isSorted = sortKey === column.key
+                  return (
+                    <th key={column.key} className={column.className} scope="col" aria-sort={column.sortValue ? (isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}>
+                      {column.sortValue ? (
+                        <button
+                          type="button"
+                          className="table-sort"
+                          onClick={() => {
+                            if (isSorted) setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc')
+                            else {
+                              setSortKey(column.key)
+                              setSortDirection('asc')
+                            }
+                          }}
+                        >
+                          {column.header}
+                          {isSorted && (sortDirection === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                        </button>
+                      ) : column.header}
+                    </th>
+                  )
+                })}
             </tr>
           </thead>
           <tbody>
@@ -75,9 +120,7 @@ function DataTable<T>({
           </tbody>
         </table>
       </div>
-      <div className="table-footnote">
-        Showing {filteredRows.length} of {rows.length} demonstration records
-      </div>
+      <div className="table-footnote">{footnote ?? `Showing ${filteredRows.length} of ${rows.length} records`}</div>
     </div>
   )
 }

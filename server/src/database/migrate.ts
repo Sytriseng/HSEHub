@@ -22,6 +22,7 @@ interface MigrationRoleRow extends Record<string, unknown> {
   rolbypassrls: boolean
   can_set_schema_owner: boolean
   runtime_group_member: boolean
+  schema_owner_database_create: boolean
 }
 
 interface MigrationClient {
@@ -44,21 +45,23 @@ function isMigrationRoleRow(row: Record<string, unknown> | undefined): row is Mi
     && typeof row.rolbypassrls === 'boolean'
     && typeof row.can_set_schema_owner === 'boolean'
     && typeof row.runtime_group_member === 'boolean'
+    && typeof row.schema_owner_database_create === 'boolean'
 }
 
 export async function runMigrations(client: MigrationClient, directory = migrationsDirectory): Promise<void> {
   const migrationRole = await client.query(`
     SELECT session_user,
       current_user,
-    migration_role.rolcanlogin,
-    migration_role.rolinherit,
+      migration_role.rolcanlogin,
+      migration_role.rolinherit,
       migration_role.rolsuper,
       migration_role.rolcreatedb,
       migration_role.rolcreaterole,
       migration_role.rolreplication,
       migration_role.rolbypassrls,
       pg_has_role(session_user, 'hsehub_schema_owner', 'SET') AS can_set_schema_owner,
-      pg_has_role(session_user, 'hsehub_runtime_privs', 'MEMBER') AS runtime_group_member
+      pg_has_role(session_user, 'hsehub_runtime_privs', 'MEMBER') AS runtime_group_member,
+      has_database_privilege('hsehub_schema_owner', current_database(), 'CREATE') AS schema_owner_database_create
     FROM pg_roles AS migration_role
     WHERE migration_role.rolname = session_user
   `)
@@ -76,6 +79,9 @@ export async function runMigrations(client: MigrationClient, directory = migrati
     || !login.can_set_schema_owner
     || login.runtime_group_member) {
     throw new Error('Migration connection must authenticate as the restricted hsehub_migrator role')
+  }
+  if (login.schema_owner_database_create) {
+    throw new Error('hsehub_schema_owner must not retain database CREATE privilege')
   }
 
   await client.query('SET ROLE hsehub_schema_owner')

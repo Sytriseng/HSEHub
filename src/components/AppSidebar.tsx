@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { navigationItems, navigationSections } from '../config/navigation'
+import { moduleReadPermissions } from '../config/moduleFields'
+import { useAuth } from '../context/useAuth'
 
 type AppSidebarProps = {
   collapsed: boolean
@@ -15,6 +17,19 @@ function AppSidebar({
   onToggleCollapsed,
   onCloseMobile,
 }: AppSidebarProps) {
+  const { user, hasPermission } = useAuth()
+  const visibleItems = navigationItems.filter((item) => {
+    const permission = moduleReadPermissions[item.id]
+    return !permission || hasPermission(permission)
+  })
+  const initials = user?.displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase() ?? 'H'
+
   return (
     <>
       {mobileOpen && <button className="sidebar-backdrop" onClick={onCloseMobile} aria-label="Close navigation" />}
@@ -36,21 +51,22 @@ function AppSidebar({
         </div>
 
         <div className="sidebar-company">
-          <div className="company-avatar">N</div>
+          <div className="company-avatar"><span>H</span></div>
           <div className="company-copy">
-            <strong>Northstar Industries</strong>
-            <span>Single company workspace</span>
+            <strong>HSE operations</strong>
+            <span>{user?.roleName ?? 'Workspace member'}</span>
           </div>
-          <span className="company-menu-dot" aria-hidden="true">···</span>
+          <span className="workspace-avatar" aria-hidden="true">{initials}</span>
         </div>
 
         <nav className="sidebar-navigation">
           {navigationSections.map((section) => (
-            <div className="nav-section" key={section}>
-              <div className="nav-section-title">{section}</div>
-              {navigationItems
-                .filter((item) => item.section === section)
-                .map((item) => {
+            visibleItems.some((item) => item.section === section) && (
+              <div className="nav-section" key={section}>
+                <div className="nav-section-title">{section}</div>
+                {visibleItems
+                  .filter((item) => item.section === section)
+                  .map((item) => {
                   const Icon = item.icon
                   return (
                     <NavLink
@@ -65,8 +81,9 @@ function AppSidebar({
                       <span>{item.label}</span>
                     </NavLink>
                   )
-                })}
-            </div>
+                  })}
+              </div>
+            )
           ))}
         </nav>
 
@@ -74,8 +91,8 @@ function AppSidebar({
           <div className="sidebar-phase">
             <span className="phase-indicator" />
             <div>
-              <strong>Phase 1 foundation</strong>
-              <span>Demo environment</span>
+              <strong>Role-based access</strong>
+              <span>Secure HSEHUB session</span>
             </div>
           </div>
           <button

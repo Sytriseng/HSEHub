@@ -60,6 +60,9 @@ const migrationEnvSchema = z.object({
 })
 
 export function parseMigrationEnvironment(source: NodeJS.ProcessEnv) {
+  if (source.DATABASE_URL !== undefined) {
+    throw new Error('Runtime credentials must not be present in the migration environment')
+  }
   const result = migrationEnvSchema.safeParse(source)
   if (!result.success) {
     const invalidKeys = [...new Set(result.error.issues.map((issue) => String(issue.path[0] ?? 'environment')))]

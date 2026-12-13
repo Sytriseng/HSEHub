@@ -9,6 +9,20 @@ const router = Router()
 
 router.use(requireAuth)
 
+function isGloballyPrivileged(req: Parameters<typeof requireAuth>[0]): boolean {
+  return req.auth?.permissions.includes('*') === true
+}
+
+function assertDepartmentTarget(req: Parameters<typeof requireAuth>[0], targetDepartmentId: unknown): void {
+  if (isGloballyPrivileged(req)) return
+  if (!req.auth?.departmentId) {
+    throw new AppError(403, 'Department assignment required', 'DEPARTMENT_RESTRICTED')
+  }
+  if (targetDepartmentId !== req.auth.departmentId) {
+    throw new AppError(403, 'Department access denied', 'DEPARTMENT_RESTRICTED')
+  }
+}
+
 router.get('/', requirePermission('users.read'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page ?? 1))
   const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 25)))
@@ -42,8 +56,9 @@ router.get('/', requirePermission('users.read'), async (req, res) => {
 const statusSchema = z.object({ status: z.enum(['APPROVED','REJECTED','SUSPENDED']) })
 router.patch('/:id/status', requirePermission('users.approve'), requireCsrf, validateBody(statusSchema), async (req, res) => {
   const id = z.string().uuid().parse(req.params.id)
-  const target = await pool.query('SELECT id,email,status FROM hse_users WHERE id=$1', [id])
+  const target = await pool.query('SELECT id,email,status,department_id FROM hse_users WHERE id=$1', [id])
   if (!target.rows[0]) throw new AppError(404, 'User not found', 'NOT_FOUND')
+  assertDepartmentTarget(req, target.rows[0].department_id)
   const status = req.body.status as 'APPROVED'|'REJECTED'|'SUSPENDED'
   await pool.query('UPDATE hse_users SET status=$1,updated_at=now() WHERE id=$2', [status, id])
   if (status !== 'APPROVED') await pool.query('UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1', [id])
@@ -55,15 +70,26 @@ router.patch('/:id/status', requirePermission('users.approve'), requireCsrf, val
 const assignmentSchema = z.object({ roleId: z.string().uuid(), departmentId: z.string().uuid().nullable().optional(), siteId: z.string().uuid().nullable().optional() })
 router.patch('/:id/assignment', requirePermission('users.manage'), requireCsrf, validateBody(assignmentSchema), async (req, res) => {
   const id = z.string().uuid().parse(req.params.id)
+  const target = await pool.query('SELECT id,department_id FROM hse_users WHERE id=$1', [id])
+  if (!target.rows[0]) throw new AppError(404, 'User not found', 'NOT_FOUND')
+  assertDepartmentTarget(req, target.rows[0].department_id)
   const role = await pool.query('SELECT id,name FROM hse_roles WHERE id=$1', [req.body.roleId])
   if (!role.rows[0]) throw new AppError(400, 'Role not found', 'INVALID_ROLE')
+  if (!isGloballyPrivileged(req) && req.auth?.departmentId) {
+    if (req.body.departmentId !== undefined && req.body.departmentId !== req.auth.departmentId) {
+      throw new AppError(403, 'Department assignment denied', 'DEPARTMENT_RESTRICTED')
+    }
+  }
+  const effectiveDepartmentId = isGloballyPrivileged(req)
+    ? (req.body.departmentId ?? null)
+    : req.auth?.departmentId ?? null
   if (role.rows[0].name === 'System Administrator' && req.auth?.roleName !== 'System Administrator') {
     throw new AppError(403, 'Only a System Administrator may assign the System Administrator role', 'PRIVILEGED_ROLE_ASSIGNMENT')
   }
   if (id === req.auth?.id && role.rows[0].name === 'System Administrator') {
     throw new AppError(403, 'Self-promotion is not permitted', 'SELF_ROLE_ASSIGNMENT')
   }
-  await pool.query(`UPDATE hse_users SET role_id=$1,department_id=$2,site_id=$3,updated_at=now() WHERE id=$4`, [req.body.roleId, req.body.departmentId ?? null, req.body.siteId ?? null, id])
+  await pool.query(`UPDATE hse_users SET role_id=$1,department_id=$2,site_id=$3,updated_at=now() WHERE id=$4`, [req.body.roleId, effectiveDepartmentId, req.body.siteId ?? null, id])
   await pool.query(`INSERT INTO audit_events(actor_user_id,action,entity_type,entity_id,details,ip_address,user_agent)
     VALUES($1,'users.assignment_changed','user',$2,$3,$4,$5)`, [req.auth?.id, id, JSON.stringify({ role: role.rows[0].name, departmentId: req.body.departmentId ?? null, siteId: req.body.siteId ?? null }), req.ip, req.get('user-agent')])
   res.json({ success: true })

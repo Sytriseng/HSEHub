@@ -24,6 +24,13 @@ const modules = [
   ['ptw', { permit_type: 'Hot work', work_location: 'Demo location' }],
   ['ppe', { item_name: 'Demo helmet' }],
   ['fire-safety', { equipment_name: 'Demo extinguisher' }],
+  ['statistics', { report_year: 2026, report_month: 1, manpower: 10, working_days: 20, total_manhours: 1600 }],
+  ['plan-entries', { plan_year: 2026, plan_month: 1, program_name: 'Demo inspection', category: 'HSE_INSPECTION', planned_count: 1, completed_count: 0 }],
+  ['statutory-certificates', { category: 'Demo category', item_name: 'Demo certificate' }],
+  ['fire-extinguishers', { equipment_number: 'DEMO-FE-TEST', equipment_type: 'ABC', location: 'Demo location' }],
+  ['fire-extinguisher-inspections', { asset_id: recordId, inspection_date: '2026-12-09', result: 'PASS' }],
+  ['machinery-certificates', { equipment_name: 'Demo hoist', certificate_type: 'PMA' }],
+  ['legal-compliance', { legislation: 'Demo legislation', obligation: 'Demo obligation', compliance_status: 'YES' }],
 ] as const
 
 function databaseResponse(sql: string) {
@@ -88,6 +95,31 @@ describe('HSE module CRUD route integration (database adapter mocked)', () => {
     expect(remove.status).toBe(200)
   })
 
+  it('keeps demo module reads and writes isolated from actual records', async () => {
+    const list = await request(app)
+      .get('/api/v1/modules/incidents?dataset=demo&year=2026&search=training')
+      .set('Cookie', sessionCookie)
+    expect(list.status).toBe(200)
+    const select = query.mock.calls.find(([sql]) => String(sql).startsWith('SELECT * FROM hse_incidents WHERE'))
+    expect(select?.[0]).toContain('WHERE is_demo=$1')
+    expect(select?.[1]).toContain(true)
+
+    const create = await request(app)
+      .post('/api/v1/modules/incidents?dataset=demo')
+      .set('Cookie', sessionCookie)
+      .set('X-CSRF-Token', csrfToken)
+      .send({
+        incident_type: 'NEAR_MISS',
+        incident_date: '2026-12-09',
+        location: 'Demo test location',
+        description: 'Synthetic demonstration record',
+      })
+    expect(create.status).toBe(201)
+    const insert = query.mock.calls.find(([sql]) => String(sql).startsWith('INSERT INTO hse_incidents'))
+    expect(insert?.[0]).toContain('is_demo')
+    expect(insert?.[1]).toContain(true)
+  })
+
   it('forces create/update department ownership and scopes reads/writes', async () => {
     query.mockImplementation((sql: string) => {
       if (sql.includes('FROM auth_sessions')) {
@@ -127,7 +159,7 @@ describe('HSE module CRUD route integration (database adapter mocked)', () => {
 
     await request(app).get(`/api/v1/modules/incidents/${recordId}`).set('Cookie', sessionCookie)
     const detail = query.mock.calls.find(([sql]) => String(sql).startsWith('SELECT * FROM hse_incidents WHERE'))
-    expect(detail?.[0]).toContain('AND department_id=$2')
+    expect(detail?.[0]).toContain('AND department_id=$3')
     expect(detail?.[1]).toContain(departmentId)
 
     await request(app)
@@ -144,7 +176,7 @@ describe('HSE module CRUD route integration (database adapter mocked)', () => {
       .set('Cookie', sessionCookie)
       .set('X-CSRF-Token', csrfToken)
     const remove = query.mock.calls.find(([sql]) => String(sql).startsWith('DELETE FROM hse_incidents'))
-    expect(remove?.[0]).toContain('AND department_id=$2')
+    expect(remove?.[0]).toContain('AND department_id=$3')
     expect(remove?.[1]).toContain(departmentId)
   })
 
@@ -175,6 +207,83 @@ describe('HSE module CRUD route integration (database adapter mocked)', () => {
     expect(response.body.code).toBe('DEPARTMENT_ASSIGNMENT_REQUIRED')
   })
 
+  it('rejects department managers changing users outside their department', async () => {
+    const otherDepartmentId = '99999999-9999-4999-8999-999999999999'
+    query.mockImplementation((sql: string) => {
+      if (sql.includes('FROM auth_sessions')) {
+        return Promise.resolve({
+          rows: [{
+            csrf_token_hash: createHash('sha256').update(csrfToken).digest('hex'),
+            user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            email: 'manager@example.test',
+            display_name: 'HSE Manager',
+            status: 'APPROVED',
+            role_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+            department_id: departmentId,
+            site_id: null,
+            role_name: 'HSE Manager',
+            permissions: ['users.approve', 'users.manage'],
+          }],
+          rowCount: 1,
+        })
+      }
+      if (sql.startsWith('SELECT id,email,status,department_id FROM hse_users')) {
+        return Promise.resolve({ rows: [{ id: recordId, email: 'other@example.test', status: 'APPROVED', department_id: otherDepartmentId }], rowCount: 1 })
+      }
+      return Promise.resolve(databaseResponse(String(sql)))
+    })
+
+    const statusResponse = await request(app)
+      .patch(`/api/v1/users/${recordId}/status`)
+      .set('Cookie', sessionCookie)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ status: 'SUSPENDED' })
+
+    expect(statusResponse.status).toBe(403)
+    expect(statusResponse.body.code).toBe('DEPARTMENT_RESTRICTED')
+    expect(query.mock.calls.some(([sql]) => String(sql).startsWith('UPDATE hse_users SET status='))).toBe(false)
+  })
+
+  it('rejects department managers assigning users or departments outside their scope', async () => {
+    const otherDepartmentId = '99999999-9999-4999-8999-999999999999'
+    query.mockImplementation((sql: string) => {
+      if (sql.includes('FROM auth_sessions')) {
+        return Promise.resolve({
+          rows: [{
+            csrf_token_hash: createHash('sha256').update(csrfToken).digest('hex'),
+            user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            email: 'manager@example.test',
+            display_name: 'HSE Manager',
+            status: 'APPROVED',
+            role_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+            department_id: departmentId,
+            site_id: null,
+            role_name: 'HSE Manager',
+            permissions: ['users.manage'],
+          }],
+          rowCount: 1,
+        })
+      }
+      if (sql.startsWith('SELECT id,department_id FROM hse_users')) {
+        return Promise.resolve({ rows: [{ id: recordId, department_id: departmentId }], rowCount: 1 })
+      }
+      if (sql.startsWith('SELECT id,name FROM hse_roles')) {
+        return Promise.resolve({ rows: [{ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', name: 'HSE Executive' }], rowCount: 1 })
+      }
+      return Promise.resolve(databaseResponse(String(sql)))
+    })
+
+    const response = await request(app)
+      .patch(`/api/v1/users/${recordId}/assignment`)
+      .set('Cookie', sessionCookie)
+      .set('X-CSRF-Token', csrfToken)
+      .send({ roleId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', departmentId: otherDepartmentId })
+
+    expect(response.status).toBe(403)
+    expect(response.body.code).toBe('DEPARTMENT_RESTRICTED')
+    expect(query.mock.calls.some(([sql]) => String(sql).startsWith('UPDATE hse_users SET role_id='))).toBe(false)
+  })
+
   it('rejects a manager assigning the System Administrator role', async () => {
     query.mockImplementation((sql: string) => {
       if (sql.includes('FROM auth_sessions')) {
@@ -193,6 +302,9 @@ describe('HSE module CRUD route integration (database adapter mocked)', () => {
           }],
           rowCount: 1,
         })
+      }
+      if (sql.startsWith('SELECT id,department_id FROM hse_users')) {
+        return Promise.resolve({ rows: [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', department_id: departmentId }], rowCount: 1 })
       }
       if (sql.startsWith('SELECT id,name FROM hse_roles')) {
         return Promise.resolve({ rows: [{ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', name: 'System Administrator' }], rowCount: 1 })

@@ -379,3 +379,25 @@ Status: Runbook prepared; backup not created or verified; NO-GO for provisioning
 - Added `docs/BACKUP_RECOVERY.md` with the plan/backup checklist, Windows installation guidance, TLS-verified custom-format backup steps, checksum/TOC verification, restore rehearsal runbook, risks, and Danial's first-backup checklist.
 - No live database connection, backup, restore, role provisioning, migration, or database write was performed. No backup is claimed to exist or to be verified.
 - Recommendation: NO-GO for role provisioning or migrations until a successful off-repository backup is produced, its SHA-256 and archive TOC are recorded, and a restore rehearsal into a separate disposable Supabase project succeeds and is approved.
+
+## 2026-12-11 — Full local technical audit
+Status: Local audit completed; external activation remains blocked
+
+- Frontend production build passed; Vite transformed 2835 modules. The existing bundle-size warning remains for the 743.63 kB JavaScript asset.
+- Frontend lint passed with no lint findings.
+- Backend production build passed.
+- Backend test suite passed: 6 test files and 56 tests.
+- Production dependency audit passed for both the frontend and server: 0 vulnerabilities.
+- Git working tree was clean before this audit-status update.
+- `npm --prefix server run db:check` and `npm --prefix server run db:role-check` were attempted but stopped by the intended environment guard because migration credentials were present in the runtime environment. No live database connection or database write was performed.
+- PostgreSQL migrations, role provisioning, backup verification, database-backed integration tests, Microsoft live tests, OneDrive live tests, SharePoint live tests, and SMTP/Teams delivery tests remain unperformed until the required credentials and approvals are available.
+- A 100% complete project claim would require these live activation checks in addition to the passing local implementation tests.
+
+## 2026-12-11 — Security finding remediation
+Status: High-severity department and Microsoft identity findings fixed locally
+
+- Department-scoped users status and assignment mutations now verify the target user department and reject cross-department targets.
+- Department-scoped assignments cannot move users or assignments outside the actor department; System Administrator wildcard access remains unchanged.
+- Microsoft login no longer links accounts solely by email match. Login requires a stored Microsoft OID and tenant match; existing email accounts require an authenticated explicit linking flow.
+- Explicit Microsoft linking rejects identities already assigned to another account.
+- Added focused regression tests for cross-department user mutations and Microsoft identity resolution.

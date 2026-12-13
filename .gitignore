@@ -30,6 +30,7 @@ dist-ssr
 server/.env
 server/.env.*
 !server/.env.example
+!server/.env.migration.example
 
 # Local certificates and private keys
 *.pem

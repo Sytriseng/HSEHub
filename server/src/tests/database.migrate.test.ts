@@ -20,6 +20,7 @@ function createMigrationClient(options: {
   alreadyApplied?: boolean
   failSql?: boolean
   invalidMigrationRole?: boolean
+  schemaOwnerDatabaseCreate?: boolean
 } = {}) {
   const query = vi.fn(async (queryText: string) => {
     if (queryText.includes('FROM pg_roles AS migration_role')) {
@@ -37,6 +38,7 @@ function createMigrationClient(options: {
           rolbypassrls: false,
           can_set_schema_owner: true,
           runtime_group_member: false,
+          schema_owner_database_create: Boolean(options.schemaOwnerDatabaseCreate),
         }],
         rowCount: 1,
       }
@@ -81,6 +83,7 @@ describe('migration runner role separation', () => {
 
     const statements = client.query.mock.calls.map(([statement]) => statement)
     expect(statements[0]).toContain('session_user')
+    expect(statements[0]).toContain("has_database_privilege('hsehub_schema_owner', current_database(), 'CREATE')")
     expect(statements[1]).toBe('SET ROLE hsehub_schema_owner')
     expect(statements[2]).toContain('pg_advisory_lock')
     expect(statements).toContainEqual(expect.stringContaining('CREATE TABLE IF NOT EXISTS hsehub_meta.schema_migrations'))
@@ -107,6 +110,14 @@ describe('migration runner role separation', () => {
     const client = createMigrationClient({ invalidMigrationRole: true })
 
     await expect(runMigrations(client, createMigrationDirectory())).rejects.toThrow('hsehub_migrator role')
+    expect(client.query.mock.calls.some(([statement]) => statement === 'SET ROLE hsehub_schema_owner')).toBe(false)
+  })
+
+  it('refuses to migrate if the schema owner has database CREATE privilege', async () => {
+    const client = createMigrationClient({ schemaOwnerDatabaseCreate: true })
+
+    await expect(runMigrations(client, createMigrationDirectory()))
+      .rejects.toThrow('hsehub_schema_owner must not retain database CREATE privilege')
     expect(client.query.mock.calls.some(([statement]) => statement === 'SET ROLE hsehub_schema_owner')).toBe(false)
   })
 

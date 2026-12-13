@@ -51,16 +51,56 @@ SESSION_SECRET=
 
 Set `DATABASE_URL` to the dashboard connection for `hsehub_runtime`. Use the transaction pooler for the current stateless runtime queries if supported by the project, or a direct/session connection as appropriate. Set `DATABASE_CA_CERT_PATH` to the absolute path of the project CA file downloaded from the Dashboard; do not put that file in the repository.
 
-Create the ignored file `server/.env.migration` separately for the migration command:
+Create the ignored file `server/.env.migration` separately for the migration command. Copy the tracked placeholder template only if the local file does not exist, then open it in a text editor:
+
+```powershell
+if (-not (Test-Path server\.env.migration)) {
+  Copy-Item server\.env.migration.example server\.env.migration
+}
+notepad server\.env.migration
+```
+
+Its template contains no credentials:
 
 ```dotenv
 NODE_ENV=development
 DATABASE_MIGRATION_URL=
-DATABASE_CA_CERT_PATH=
+DATABASE_CA_CERT_PATH=C:\Users\YOUR_USER\.hsehub\supabase-ca.pem
 DATABASE_SSL=require
 ```
 
 Set `DATABASE_MIGRATION_URL` to the `hsehub_migrator` direct or session-pooler connection and set the CA path. `server/src/config/migration-env.ts` loads this file only for `npm run migrate`; Express neither loads nor accepts migration credentials. The migration URL is required and never falls back to `DATABASE_URL`.
+
+The runtime's only database credential setting is `DATABASE_URL`; it rejects any `DATABASE_MIGRATION_*` variable. The migration environment requires `DATABASE_MIGRATION_URL` and rejects `DATABASE_URL`, so neither process can silently use the other process's database credential. Shared TLS settings and the public CA certificate path may appear in both files. The CA is used with `rejectUnauthorized: true`; do not disable certificate verification.
+
+### Safely separating an existing local configuration
+
+If `server/.env` already contains a migration URL, do not copy it into another file or paste it into a command, chat, or issue. Edit the existing file locally and remove its entire `DATABASE_MIGRATION_URL` entry. Confirm that `DATABASE_URL` is a connection for the least-privilege `hsehub_runtime` login. If it is not, replace it using the approved runtime secret source. Keep `DATABASE_CA_CERT_PATH` and `DATABASE_SSL=require`.
+
+Create `server/.env.migration` from the placeholder template only when that file does not exist. Fill `DATABASE_MIGRATION_URL` locally from the approved secret source for the `hsehub_migrator` login, using Direct or Session Pooler (not Transaction Pooler). Keep the URL only in this migration file; do not reuse an elevated project-owner credential. If the correct `hsehub_migrator` credential is unavailable, leave the value blank and stop; do not provision roles or reset credentials as part of environment setup.
+
+The following read-only local check reports only whether a migration variable name remains in the runtime file; it never prints values:
+
+```powershell
+function Get-EnvironmentKeys($path) {
+  Get-Content $path | ForEach-Object {
+    if ($_ -match '^\s*([^#=\s]+)\s*=') { $Matches[1].Trim() }
+  }
+}
+$runtimeKeys = Get-EnvironmentKeys server\.env
+$migrationKeys = Get-EnvironmentKeys server\.env.migration
+if ($runtimeKeys | Where-Object { $_ -like 'DATABASE_MIGRATION_*' }) {
+  throw 'Remove migration-only variables from server/.env before starting Express.'
+}
+if ($migrationKeys -contains 'DATABASE_URL') {
+  throw 'Remove runtime database credentials from server/.env.migration.'
+}
+if ($migrationKeys -notcontains 'DATABASE_MIGRATION_URL') {
+  throw 'Add the approved migration URL to server/.env.migration.'
+}
+```
+
+Do not overwrite or delete either environment file. If `server/.env.migration` already exists, inspect/edit it locally rather than copying the template over it.
 
 Set `SESSION_SECRET` to a unique random value of at least 32 characters. Never paste connection strings into documentation, issue reports, screenshots, browser variables, or source code. The `.env` files are ignored by Git.
 

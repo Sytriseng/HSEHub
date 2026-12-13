@@ -13,6 +13,7 @@
     "db:role-check": "tsx src/database/verify-runtime-role.ts",
     "lint": "tsc --noEmit",
     "seed:super-admin": "tsx src/database/seed-super-admin.ts",
+    "seed:demo": "tsx src/database/seed-demo-data.ts",
     "test": "vitest run"
   },
   "keywords": [],
